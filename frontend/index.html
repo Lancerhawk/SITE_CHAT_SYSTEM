@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SleekCMS Chat Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .message-container {
+            scroll-behavior: smooth;
+        }
+
+        .message-pop {
+            animation: popIn 0.25s ease-out;
+        }
+
+        @keyframes popIn {
+            from {
+                opacity: 0;
+                transform: translateY(6px) scale(0.98);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        .thinking-dots span {
+            animation: pulse 1s infinite ease-in-out;
+        }
+
+        .thinking-dots span:nth-child(2) {
+            animation-delay: 0.15s;
+        }
+
+        .thinking-dots span:nth-child(3) {
+            animation-delay: 0.3s;
+        }
+
+        @keyframes pulse {
+            0%, 80%, 100% {
+                opacity: 0.15;
+                transform: translateY(0);
+            }
+            40% {
+                opacity: 1;
+                transform: translateY(-3px);
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex flex-col">
+    <!-- Top Section: Token Input or Prompt Input -->
+    <div class="w-full py-6 px-4 border-b border-gray-700 sticky top-0 bg-gray-900/95 backdrop-blur z-20" id="topSection">
+        <div class="max-w-4xl mx-auto">
+            <div id="tokenInputSection" class="flex flex-col items-center space-y-4">
+                <h2 class="text-2xl font-bold mb-4">Enter Your SleekCMS Pub Token</h2>
+                <div class="w-full flex gap-2">
+                    <input 
+                        type="text" 
+                        id="pubTokenInput" 
+                        placeholder="Enter pub token here..." 
+                        class="flex-1 px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg focus:outline-none focus:border-blue-500 text-white"
+                    >
+                    <button 
+                        id="submitTokenBtn" 
+                        class="px-6 py-3 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold transition-colors"
+                    >
+                        Connect
+                    </button>
+                </div>
+            </div>
+            <div id="promptInputSection" class="hidden flex flex-col items-center space-y-4">
+                <div class="w-full flex gap-2">
+                    <input 
+                        type="text" 
+                        id="promptInput" 
+                        placeholder="Ask anything about your website..." 
+                        class="flex-1 px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg focus:outline-none focus:border-blue-500 text-white"
+                    >
+                    <button 
+                        id="sendPromptBtn" 
+                        class="px-6 py-3 bg-blue-600 hover:bg-blue-700 rounded-lg font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                    >
+                        <span id="sendBtnLabel">Send</span>
+                        <svg id="sendSpinner" class="hidden animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+                        </svg>
+                    </button>
+                    <button 
+                        id="endSessionBtn" 
+                        class="px-6 py-3 bg-red-600 hover:bg-red-700 rounded-lg font-semibold transition-colors"
+                    >
+                        End Session
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content Area: Chat Messages -->
+    <div class="flex-1 overflow-hidden flex flex-col">
+        <div id="chatContainer" class="hidden flex-1 overflow-y-auto message-container p-6 space-y-4 max-w-4xl mx-auto w-full">
+            <!-- Messages will be dynamically inserted here -->
+        </div>
+        <div id="emptyState" class="flex-1 flex items-center justify-center text-gray-500">
+            <div class="text-center">
+                <p class="text-xl">Enter your pub token to get started</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let sessionId = null;
+        let websiteData = null;
+        let thinkingMessage = null;
+
+        // DOM Elements
+        const tokenInputSection = document.getElementById('tokenInputSection');
+        const promptInputSection = document.getElementById('promptInputSection');
+        const pubTokenInput = document.getElementById('pubTokenInput');
+        const submitTokenBtn = document.getElementById('submitTokenBtn');
+        const promptInput = document.getElementById('promptInput');
+        const sendPromptBtn = document.getElementById('sendPromptBtn');
+        const sendSpinner = document.getElementById('sendSpinner');
+        const sendBtnLabel = document.getElementById('sendBtnLabel');
+        const endSessionBtn = document.getElementById('endSessionBtn');
+        const chatContainer = document.getElementById('chatContainer');
+        const emptyState = document.getElementById('emptyState');
+
+        // API Base URL (adjust based on your backend)
+        const API_BASE = 'http://localhost:3000/api';
+
+        // Submit Token Handler
+        submitTokenBtn.addEventListener('click', async () => {
+            const token = pubTokenInput.value.trim();
+            if (!token) {
+                alert('Please enter a pub token');
+                return;
+            }
+
+            submitTokenBtn.disabled = true;
+            submitTokenBtn.textContent = 'Connecting...';
+
+            try {
+                const response = await fetch(`${API_BASE}/connect`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ pubToken: token }),
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    sessionId = data.sessionId;
+                    websiteData = data.websiteData;
+                    
+                    // Hide token input, show prompt input
+                    tokenInputSection.classList.add('hidden');
+                    promptInputSection.classList.remove('hidden');
+                    chatContainer.classList.remove('hidden');
+                    emptyState.classList.add('hidden');
+
+                    // Add welcome message
+                    addMessage('assistant', 'Connected successfully! I now have access to your website data. Ask me anything about your website!');
+                } else {
+                    alert(data.error || 'Failed to connect');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                alert('Failed to connect. Please check if the backend server is running.');
+            } finally {
+                submitTokenBtn.disabled = false;
+                submitTokenBtn.textContent = 'Connect';
+            }
+        });
+
+        // Send Prompt Handler
+        sendPromptBtn.addEventListener('click', async () => {
+            await sendPrompt();
+        });
+
+        promptInput.addEventListener('keypress', async (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                await sendPrompt();
+            }
+        });
+
+        async function sendPrompt() {
+            const prompt = promptInput.value.trim();
+            if (!prompt || !sessionId) return;
+
+            // Add user message
+            addMessage('user', prompt);
+            promptInput.value = '';
+            sendPromptBtn.disabled = true;
+            toggleSendSpinner(true);
+            showThinkingIndicator();
+
+            try {
+                const response = await fetch(`${API_BASE}/chat`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        sessionId: sessionId,
+                        prompt: prompt,
+                    }),
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    const { text, renderHtml } = data.response || {};
+                    addMessage('assistant', text || 'No response provided.', { renderHtml });
+                } else {
+                    addMessage('assistant', `Error: ${data.error || 'Failed to get response'}`);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                addMessage('assistant', 'Failed to get response. Please try again.');
+            } finally {
+                hideThinkingIndicator();
+                sendPromptBtn.disabled = false;
+                toggleSendSpinner(false);
+                promptInput.focus();
+            }
+        }
+
+        // End Session Handler
+        endSessionBtn.addEventListener('click', async () => {
+            if (!sessionId) return;
+
+            try {
+                await fetch(`${API_BASE}/end-session`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ sessionId: sessionId }),
+                });
+            } catch (error) {
+                console.error('Error ending session:', error);
+            }
+
+            // Reset UI
+            sessionId = null;
+            websiteData = null;
+            tokenInputSection.classList.remove('hidden');
+            promptInputSection.classList.add('hidden');
+            chatContainer.classList.add('hidden');
+            emptyState.classList.remove('hidden');
+            chatContainer.innerHTML = '';
+            pubTokenInput.value = '';
+            hideThinkingIndicator();
+        });
+
+        // Add Message to Chat
+        function addMessage(role, content, options = {}) {
+            const { renderHtml } = options;
+            const renderBlocks = Array.isArray(renderHtml)
+                ? renderHtml
+                : renderHtml
+                    ? [renderHtml]
+                    : [];
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+
+            const messageBubble = document.createElement('div');
+            messageBubble.className = `max-w-3xl px-4 py-3 rounded-lg ${
+                role === 'user' 
+                    ? 'bg-blue-600 text-white' 
+                    : 'bg-gray-800 text-gray-100'
+            } message-pop`;
+
+            const contentDiv = document.createElement('div');
+            contentDiv.className = 'whitespace-pre-wrap';
+            contentDiv.textContent = content;
+            messageBubble.appendChild(contentDiv);
+
+            if (renderBlocks.length && role === 'assistant') {
+                renderBlocks.forEach((block, idx) => {
+                    const divider = document.createElement('div');
+                    divider.className = 'h-px bg-gray-700 my-3';
+                    messageBubble.appendChild(divider);
+
+                    const renderWrapper = document.createElement('div');
+                    renderWrapper.className =
+                        'bg-gray-900 border border-gray-700 rounded-lg p-4 overflow-x-auto space-y-4';
+                    renderWrapper.innerHTML = block;
+                    messageBubble.appendChild(renderWrapper);
+
+                    if (idx !== renderBlocks.length - 1) {
+                        const spacer = document.createElement('div');
+                        spacer.className = 'h-2';
+                        messageBubble.appendChild(spacer);
+                    }
+                });
+            }
+
+            messageDiv.appendChild(messageBubble);
+            chatContainer.appendChild(messageDiv);
+
+            // Scroll to bottom
+            requestAnimationFrame(() => {
+                chatContainer.scrollTop = chatContainer.scrollHeight;
+            });
+
+            return messageDiv;
+        }
+
+        function showThinkingIndicator() {
+            hideThinkingIndicator();
+            thinkingMessage = document.createElement('div');
+            thinkingMessage.className = 'flex justify-start';
+            thinkingMessage.innerHTML = `
+                <div class="max-w-3xl px-4 py-3 rounded-lg bg-gray-800 text-gray-300 message-pop">
+                    <div class="flex items-center gap-2">
+                        <span>Thinking</span>
+                        <div class="thinking-dots flex gap-1">
+                            <span>•</span>
+                            <span>•</span>
+                            <span>•</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+            chatContainer.appendChild(thinkingMessage);
+            requestAnimationFrame(() => {
+                chatContainer.scrollTop = chatContainer.scrollHeight;
+            });
+        }
+
+        function hideThinkingIndicator() {
+            if (thinkingMessage) {
+                thinkingMessage.remove();
+                thinkingMessage = null;
+            }
+        }
+
+        function toggleSendSpinner(isLoading) {
+            if (isLoading) {
+                sendSpinner.classList.remove('hidden');
+                sendBtnLabel.textContent = 'Sending';
+            } else {
+                sendSpinner.classList.add('hidden');
+                sendBtnLabel.textContent = 'Send';
+            }
+        }
+    </script>
+</body>
+</html>
+
