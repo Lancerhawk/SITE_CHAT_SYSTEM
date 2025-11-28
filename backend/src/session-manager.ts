@@ -56,14 +56,9 @@ export class SessionManager {
       session.conversationHistory
     );
 
-    // Add assistant response to history
-    const assistantSummary = response.renderHtml?.length
-      ? `${response.text}\n[${response.renderHtml.length} visual component(s) embedded]`
-      : response.text;
-
     session.conversationHistory.push({
       role: 'assistant',
-      content: assistantSummary,
+      content: response.text,
     });
 
     return response;
